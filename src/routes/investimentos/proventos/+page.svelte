@@ -4,7 +4,7 @@
 	import EChart from '$lib/components/EChart.svelte';
 	import { formatBRL, formatDate, monthLabel } from '$lib/utils/format';
 	import { display } from '$lib/display.svelte';
-	import { ASSET_TYPES, DIVIDEND_KINDS } from '$lib/investimentos';
+	import { ASSET_TYPES, DIVIDEND_KINDS, summarizeDividends } from '$lib/investimentos';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -16,7 +16,14 @@
 	const kindLabel = (k: string) => DIVIDEND_KINDS[k as keyof typeof DIVIDEND_KINDS] ?? k;
 
 	const meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-	const s = $derived(data.summary);
+	let fType = $state('');
+	let fTicker = $state('');
+
+	const tickers = $derived([...new Set(data.rows.map((r) => r.ticker))].sort());
+	const rows = $derived(
+		data.rows.filter((r) => (!fType || r.assetType === fType) && (!fTicker || r.ticker === fTicker))
+	);
+	const s = $derived(summarizeDividends(rows, data.today));
 	const PIE_COLORS = ['#2552cc', '#157a00', '#d1a44a', '#b23a4e', '#1f6f8c', '#7a4b8f', '#8a4b2a', '#5e7a1e'];
 
 	const labelValor = (p: { value?: unknown }) =>
@@ -67,7 +74,7 @@
 
 	type Row = (typeof data.rows)[0];
 
-	let tab = $state<'recebidos' | 'a_receber'>('recebidos');
+	let tab = $state<'todos' | 'recebidos' | 'a_receber'>('recebidos');
 
 	function monthLong(ym: string) {
 		const [y, m] = ym.split('-').map(Number);
@@ -77,8 +84,8 @@
 	// Mais recente primeiro nos recebidos; mais próximo primeiro nos a receber
 	const groups = $derived.by(() => {
 		const byMonth: Record<string, Row[]> = {};
-		for (const r of data.rows) {
-			if ((r.payDate <= data.today) !== (tab === 'recebidos')) continue;
+		for (const r of rows) {
+			if (tab !== 'todos' && (r.payDate <= data.today) !== (tab === 'recebidos')) continue;
 			(byMonth[r.payDate.slice(0, 7)] ??= []).push(r);
 		}
 		const list = Object.entries(byMonth).map(([ym, rows]) => ({
@@ -87,7 +94,7 @@
 			total: rows.reduce((sum, r) => sum + r.netAmount, 0)
 		}));
 		list.sort((a, b) => b.ym.localeCompare(a.ym));
-		return tab === 'recebidos' ? list : list.reverse();
+		return tab === 'a_receber' ? list.reverse() : list;
 	});
 
 	let modalOpen = $state(false);
@@ -153,6 +160,26 @@
 		</div>
 	</div>
 
+	<div class="mb-4 flex flex-wrap items-center gap-3">
+		<select bind:value={fType} aria-label="Tipo de ativo" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 focus:border-indigo-500 focus:outline-none">
+			<option value="">Todos os tipos</option>
+			{#each Object.entries(ASSET_TYPES) as [key, label] (key)}
+				<option value={key}>{label}</option>
+			{/each}
+		</select>
+		<select bind:value={fTicker} aria-label="Ativo" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 focus:border-indigo-500 focus:outline-none">
+			<option value="">Todos os ativos</option>
+			{#each tickers as t (t)}
+				<option value={t}>{t}</option>
+			{/each}
+		</select>
+		{#if fType || fTicker}
+			<button onclick={() => ((fType = ''), (fTicker = ''))} class="text-sm text-indigo-600 hover:underline">
+				Limpar filtros
+			</button>
+		{/if}
+	</div>
+
 	<div class="mb-7 grid grid-cols-[1fr_3fr] gap-5">
 		<section class="rounded-xl border border-slate-100 bg-white shadow-sm">
 			<h2 class="px-5 pt-4 font-semibold text-slate-800">Resumo</h2>
@@ -193,7 +220,7 @@
 			<h2 class="border-b border-slate-100 px-5 py-3 font-semibold text-slate-800">
 				Evolução de proventos
 			</h2>
-			{#if data.rows.length}
+			{#if rows.length}
 				<div class="p-4"><EChart option={evolutionOption} height="320px" /></div>
 				<div class="flex gap-3 px-5 pb-4 text-sm">
 					<div class="flex flex-1 justify-between rounded-lg border border-slate-200 px-3 py-2">
@@ -248,7 +275,7 @@
 	<section class="overflow-hidden rounded-xl border border-slate-100 bg-white shadow-sm">
 		<h2 class="px-5 pt-3 font-semibold text-slate-800">Proventos por ativo</h2>
 		<div class="flex gap-6 border-b border-slate-100 px-5">
-			{#each [['recebidos', 'Recebidos'], ['a_receber', 'A receber']] as [key, label] (key)}
+			{#each [['recebidos', 'Recebidos'], ['a_receber', 'A receber'], ['todos', 'Todos']] as [key, label] (key)}
 				<button
 					onclick={() => (tab = key as typeof tab)}
 					class="-mb-px border-b-2 py-2.5 text-xs font-semibold tracking-wide uppercase transition-colors
@@ -272,6 +299,7 @@
 							<th class="py-2 text-left font-medium">Tipo de ativo</th>
 							<th class="py-2 text-right font-medium">Quantidade</th>
 							<th class="py-2 text-right font-medium">Valor por cota</th>
+							<th class="py-2 text-right font-medium">Data com</th>
 							<th class="py-2 text-right font-medium">Pagamento</th>
 							<th class="py-2 text-right font-medium">Valor líquido</th>
 							<th class="py-2"></th>
@@ -293,6 +321,7 @@
 								<td class="py-2 text-slate-600">{typeLabel(r.assetType)}</td>
 								<td class="py-2 text-right text-slate-600">{r.quantity == null ? '—' : fmtNum(r.quantity)}</td>
 								<td class="py-2 text-right text-slate-600">{r.perShare == null ? '—' : fmtNum(r.perShare)}</td>
+								<td class="py-2 text-right text-slate-600">{r.exDate ? formatDate(r.exDate) : '—'}</td>
 								<td class="py-2 text-right text-slate-600">{formatDate(r.payDate)}</td>
 								<td class="py-2 text-right font-medium text-slate-800">{fmt(r.netAmount)}</td>
 								<td class="py-2 pl-3 text-right whitespace-nowrap">
@@ -306,7 +335,7 @@
 			</div>
 		{:else}
 			<div class="px-5 py-8 text-center text-sm text-slate-400">
-				{tab === 'recebidos' ? 'Nenhum provento recebido.' : 'Nenhum provento a receber.'}
+				{tab === 'recebidos' ? 'Nenhum provento recebido.' : tab === 'a_receber' ? 'Nenhum provento a receber.' : 'Nenhum provento.'}
 			</div>
 		{/each}
 		<div class="pb-3"></div>
