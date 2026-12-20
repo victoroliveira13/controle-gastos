@@ -4,7 +4,7 @@
 	import EChart from '$lib/components/EChart.svelte';
 	import { formatBRL, formatDate, monthLabel } from '$lib/utils/format';
 	import { display } from '$lib/display.svelte';
-	import { ASSET_TYPES, DIVIDEND_KINDS, summarizeDividends } from '$lib/investimentos';
+	import { ASSET_TYPES, DIVIDEND_KINDS, dividendSeries, summarizeDividends } from '$lib/investimentos';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -27,6 +27,12 @@
 		data.rows.filter((r) => (!fType || r.assetType === fType) && (!fTicker || r.ticker === fTicker))
 	);
 	const s = $derived(summarizeDividends(rows, data.today));
+
+	let chartMonths = $state(12);
+	let yearly = $state(false);
+	let showAllTickers = $state(false);
+	const chart = $derived(dividendSeries(rows, data.today, chartMonths, yearly));
+	const chartLabel = (k: string) => (yearly ? k : monthLabel(k));
 	const PIE_COLORS = ['#2552cc', '#157a00', '#d1a44a', '#b23a4e', '#1f6f8c', '#7a4b8f', '#8a4b2a', '#5e7a1e'];
 
 	const labelValor = (p: { value?: unknown }) =>
@@ -36,15 +42,15 @@
 		tooltip: { trigger: 'axis', valueFormatter: (v) => (typeof v === 'number' ? formatBRL(v) : '—') },
 		legend: { data: ['Recebidos', 'A receber'], bottom: 0 },
 		grid: { left: 60, right: 16, top: 16, bottom: 40 },
-		xAxis: { type: 'category', data: s.chart.months.map(monthLabel), axisLabel: { fontSize: 11 } },
+		xAxis: { type: 'category', data: chart.months.map(chartLabel), axisLabel: { fontSize: 11 } },
 		yAxis: { type: 'value', axisLabel: { formatter: (v: number) => `R$${v.toFixed(0)}`, fontSize: 11 } },
 		series: [
-			{ name: 'Recebidos', type: 'bar', stack: 'p', data: s.chart.received, itemStyle: { color: '#2552cc' }, barMaxWidth: 28, label: { show: !display.hidden, position: 'top', fontSize: 10, formatter: labelValor }, },
+			{ name: 'Recebidos', type: 'bar', stack: 'p', data: chart.received, itemStyle: { color: '#2552cc' }, barMaxWidth: 28, label: { show: !display.hidden, position: 'top', fontSize: 10, formatter: labelValor }, },
 			{
 				name: 'A receber',
 				type: 'bar',
 				stack: 'p',
-				data: s.chart.toReceive,
+				data: chart.toReceive,
 				itemStyle: { color: '#2552cc', opacity: 0.3 },
 				barMaxWidth: 28,
 				label: { show: !display.hidden, position: 'top', fontSize: 10, formatter: labelValor },
@@ -206,23 +212,41 @@
 				{#if s.byTicker12m.length}
 					<EChart option={pieOption} height="160px" />
 					<ul class="mt-2 space-y-1 text-xs">
-						{#each s.byTicker12m.slice(0, 3) as t, i (t.ticker)}
+						{#each showAllTickers ? s.byTicker12m : s.byTicker12m.slice(0, 3) as t, i (t.ticker)}
 							<li class="flex items-center gap-2 text-slate-600">
-								<span class="h-2.5 w-2.5 rounded-sm" style="background: {PIE_COLORS[i]}"></span>
+								<span class="h-2.5 w-2.5 rounded-sm" style="background: {PIE_COLORS[i % PIE_COLORS.length]}"></span>
 								<span class="font-semibold">{t.ticker}</span>
 								<span class="ml-auto">{((t.value / s.total12m) * 100).toFixed(1)}%</span>
 							</li>
 						{/each}
 					</ul>
-				{:else}
-					<div class="grid h-40 place-items-center text-sm text-slate-400">Sem proventos ainda.</div>
+						{#if s.byTicker12m.length > 3}
+							<button onclick={() => (showAllTickers = !showAllTickers)} class="mt-2 text-xs text-indigo-600 hover:underline">
+								{showAllTickers ? 'Ver menos' : `Ver todos (${s.byTicker12m.length})`}
+							</button>
+						{/if}
+					{:else}
+						<div class="grid h-40 place-items-center text-sm text-slate-400">Sem proventos ainda.</div>
 				{/if}
 			</div>
 		</section>
 		<section class="rounded-xl border border-slate-100 bg-white shadow-sm">
-			<h2 class="border-b border-slate-100 px-5 py-3 font-semibold text-slate-800">
-				Evolução de proventos
-			</h2>
+			<div class="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
+					<h2 class="font-semibold text-slate-800">Evolução de proventos</h2>
+					<div class="flex gap-2">
+						<select bind:value={yearly} aria-label="Agrupamento" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 focus:border-indigo-500 focus:outline-none">
+							<option value={false}>Mensal</option>
+							<option value={true}>Anual</option>
+						</select>
+						{#if !yearly}
+							<select bind:value={chartMonths} aria-label="Janela" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 focus:border-indigo-500 focus:outline-none">
+								<option value={12}>12 meses</option>
+								<option value={24}>24 meses</option>
+								<option value={36}>36 meses</option>
+							</select>
+						{/if}
+					</div>
+				</div>
 			{#if rows.length}
 				<div class="p-4"><EChart option={evolutionOption} height="320px" /></div>
 				<div class="flex gap-3 px-5 pb-4 text-sm">
