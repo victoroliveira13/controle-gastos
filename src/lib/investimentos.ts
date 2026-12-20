@@ -141,15 +141,51 @@ export function summarizeDividends(rows: Dividend[], today: string) {
 	};
 }
 
-/** Valor investido (custo pelo preço médio) no fim de cada mês, da primeira operação até currentYM. */
-export function investedByMonth(ops: Operation[], currentYM: string) {
+/**
+ * Valor investido (custo pelo preço médio) no fim de cada mês, da primeira operação até currentYM.
+ * Com assetType, só daquela classe; os meses seguem os da carteira toda para as séries se alinharem.
+ */
+export function investedByMonth(ops: Operation[], currentYM: string, assetType?: string) {
 	if (!ops.length) return { months: [] as string[], invested: [] as number[] };
+	const scoped = assetType ? ops.filter((o) => o.assetType === assetType) : ops;
 	const months: string[] = [];
 	for (let ym = ymOf(ops[0].date); ym <= currentYM; ym = addMonths(ym, 1)) months.push(ym);
 	const invested = months.map((ym) =>
-		calcPositions(ops.filter((o) => ymOf(o.date) <= ym)).reduce((s, p) => s + p.cost, 0)
+		calcPositions(scoped.filter((o) => ymOf(o.date) <= ym)).reduce((s, p) => s + p.cost, 0)
 	);
 	return { months, invested };
+}
+
+export interface OperationFilter {
+	ticker?: string;
+	assetType?: string;
+	type?: string;
+	from?: string;
+	to?: string;
+}
+
+/** Filtra por trecho do ticker (sem diferenciar maiúsculas), classe, operação e período (datas YYYY-MM-DD inclusivas) */
+export function filterOperations<T extends Operation>(rows: T[], f: OperationFilter): T[] {
+	const q = f.ticker?.trim().toUpperCase();
+	return rows.filter(
+		(r) =>
+			(!q || r.ticker.toUpperCase().includes(q)) &&
+			(!f.assetType || r.assetType === f.assetType) &&
+			(!f.type || r.type === f.type) &&
+			(!f.from || r.date >= f.from) &&
+			(!f.to || r.date <= f.to)
+	);
+}
+
+/** Totais em R$ de compras e vendas. Ajuste não movimenta dinheiro, só conta no total de lançamentos. */
+export function operationTotals(rows: Operation[]) {
+	let bought = 0;
+	let sold = 0;
+	for (const r of rows) {
+		if (r.type === 'buy') bought += r.quantity * r.price;
+		else if (r.type === 'sell') sold += r.quantity * r.price;
+	}
+	return { bought, sold, count: rows.length };
 }
 
 export interface PricedPosition extends Position {

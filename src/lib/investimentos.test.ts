@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calcPositions, estimateDividends, investedByMonth, summarizeDividends, withPrices, type Operation } from './investimentos';
+import { calcPositions, estimateDividends, filterOperations, investedByMonth, operationTotals, summarizeDividends, withPrices, type Operation } from './investimentos';
 
 const op = (o: Partial<Operation>): Operation => ({
 	ticker: 'ITSA4',
@@ -175,5 +175,45 @@ describe('estimateDividends', () => {
 		expect(estimateDividends(old, ops, [], '2026-12-20')).toEqual([]);
 		const before = [{ ticker: 'HGLG11', assetType: 'fii', events: [{ exDate: '2026-12-05', amount: 1 }] }];
 		expect(estimateDividends(before, [], [], '2026-12-20')).toEqual([]);
+	});
+});
+
+describe('investedByMonth por classe', () => {
+	const ops = [
+		op({ date: '2026-01-10', quantity: 10, price: 10 }),
+		op({ ticker: 'HGLG11', assetType: 'fii', date: '2026-02-10', quantity: 1, price: 200 })
+	];
+
+	it('filtra pela classe mantendo os meses da carteira toda', () => {
+		const all = investedByMonth(ops, '2026-02');
+		const fii = investedByMonth(ops, '2026-02', 'fii');
+		expect(all.invested).toEqual([100, 300]);
+		expect(fii.months).toEqual(all.months);
+		expect(fii.invested).toEqual([0, 200]);
+	});
+});
+
+describe('filterOperations e operationTotals', () => {
+	const rows = [
+		op({ ticker: 'ITSA4', date: '2026-01-10', quantity: 10, price: 10 }),
+		op({ ticker: 'ITUB4', date: '2026-02-10', type: 'sell', quantity: 2, price: 30 }),
+		op({ ticker: 'HGLG11', assetType: 'fii', date: '2026-03-10', quantity: 1, price: 200 }),
+		op({ ticker: 'ITSA4', date: '2026-03-15', type: 'adjust', quantity: 10, price: 0 })
+	];
+
+	it('busca o ticker por trecho, sem diferenciar maiúsculas', () => {
+		expect(filterOperations(rows, { ticker: 'it' })).toHaveLength(3);
+		expect(filterOperations(rows, { ticker: 'itsa' })).toHaveLength(2);
+	});
+
+	it('combina classe, operação e período com datas inclusivas', () => {
+		expect(filterOperations(rows, { assetType: 'fii' })).toHaveLength(1);
+		expect(filterOperations(rows, { type: 'sell' })).toHaveLength(1);
+		expect(filterOperations(rows, { from: '2026-02-10', to: '2026-03-10' })).toHaveLength(2);
+		expect(filterOperations(rows, {})).toHaveLength(4);
+	});
+
+	it('totaliza compras e vendas em R$ e ignora o ajuste no dinheiro', () => {
+		expect(operationTotals(rows)).toEqual({ bought: 300, sold: 60, count: 4 });
 	});
 });

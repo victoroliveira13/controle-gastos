@@ -6,6 +6,18 @@ import { currentYearMonth, parseBRLAmount, todayISO } from '$lib/utils/format';
 import { calcPositions, investedByMonth, summarizeDividends, withPrices } from '$lib/investimentos';
 import { fetchQuote, loadOperations, quotableTickers } from '$lib/server/investimentos';
 
+// Série da carteira toda e uma por classe, para o filtro do gráfico trocar sem nova busca
+function evolution(ops: ReturnType<typeof loadOperations>) {
+	const ym = currentYearMonth();
+	const all = investedByMonth(ops, ym);
+	const types = [...new Set(ops.map((o) => o.assetType))];
+	return {
+		months: all.months,
+		invested: all.invested,
+		byType: Object.fromEntries(types.map((t) => [t, investedByMonth(ops, ym, t).invested]))
+	};
+}
+
 export const load: PageServerLoad = () => {
 	const ops = loadOperations();
 	const rows = db
@@ -20,7 +32,7 @@ export const load: PageServerLoad = () => {
 			Object.fromEntries(prices.map((p) => [p.ticker, p.price]))
 		),
 		pricesDate: prices.map((p) => p.updatedAt).sort()[0] ?? null,
-		evolution: investedByMonth(ops, currentYearMonth()),
+		evolution: evolution(ops),
 		dividendsTotal: total,
 		dividends12m: total12m
 	};
