@@ -1,0 +1,231 @@
+<script lang="ts">
+	import type { EChartsOption } from 'echarts';
+	import { enhance } from '$app/forms';
+	import { resolve } from '$app/paths';
+	import EChart from '$lib/components/EChart.svelte';
+	import { formatBRL, formatDate, monthLabel } from '$lib/utils/format';
+	import { display } from '$lib/display.svelte';
+	import { ASSET_TYPES } from '$lib/investimentos';
+	import type { PageData } from './$types';
+
+	let { data }: { data: PageData } = $props();
+
+	const TYPE_COLORS = ['#2552cc', '#157a00', '#d1a44a', '#b23a4e', '#1f6f8c', '#7a4b8f', '#8a4b2a', '#5e7a1e'];
+
+	const fmt = $derived((v: number) => (display.hidden ? '••••••' : formatBRL(v)));
+	const fmtQty = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 8 });
+	const fmtPct = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+
+	const fmtSigned = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v));
+	const fmtPctSigned = (v: number | null) =>
+		v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtPct(Math.abs(v))}`;
+	const gainCls = (v: number) => (v > 0 ? 'text-emerald-600' : v < 0 ? 'text-red-600' : 'text-slate-500');
+	const priceInput = (v: number | null) =>
+		v == null ? '' : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+	let refreshing = $state(false);
+	let refreshMsg = $state('');
+
+	const invested = $derived(data.positions.reduce((s, p) => s + p.cost, 0));
+	const worth = $derived(data.positions.reduce((s, p) => s + p.value, 0));
+	const gain = $derived(worth - invested);
+	// Só os tipos com posição, do maior para o menor
+	const byType = $derived(
+		Object.entries(ASSET_TYPES)
+			.map(([key, label], i) => {
+				const positions = data.positions
+					.filter((p) => p.assetType === key)
+					.sort((a, b) => b.value - a.value);
+				const cost = positions.reduce((s, p) => s + p.cost, 0);
+				const value = positions.reduce((s, p) => s + p.value, 0);
+				return { key, label, color: TYPE_COLORS[i], positions, cost, value };
+			})
+			.filter((t) => t.positions.length)
+			.sort((a, b) => b.value - a.value)
+	);
+
+	const evolutionOption = $derived<EChartsOption>({
+		tooltip: { trigger: 'axis', valueFormatter: (v) => (typeof v === 'number' ? formatBRL(v) : '—') },
+		grid: { left: 64, right: 16, top: 16, bottom: 28 },
+		xAxis: { type: 'category', data: data.evolution.months.map(monthLabel), axisLabel: { fontSize: 11 } },
+		yAxis: { type: 'value', axisLabel: { formatter: (v: number) => `R$${v.toFixed(0)}`, fontSize: 11 } },
+		series: [
+			{
+				name: 'Valor investido',
+				type: 'bar',
+				data: data.evolution.invested,
+				itemStyle: { color: '#157a00' },
+				barMaxWidth: 28
+			}
+		]
+	});
+
+	const pieOption = $derived<EChartsOption>({
+		tooltip: {
+			trigger: 'item',
+			formatter: (params) => {
+				const p = params as { name: string; value: number; percent: number };
+				return `${p.name}<br/>${formatBRL(p.value)} (${p.percent.toFixed(1)}%)`;
+			}
+		},
+		legend: { bottom: 0 },
+		series: [
+			{
+				type: 'pie',
+				radius: ['42%', '70%'],
+				center: ['50%', '45%'],
+				data: byType.map((t) => ({ name: t.label, value: t.value, itemStyle: { color: t.color } })),
+				label: { show: false },
+				emphasis: { label: { show: false } }
+			}
+		]
+	});
+</script>
+
+<div class="p-8">
+	<div class="mb-7 flex items-center justify-between">
+		<h1 class="text-2xl font-bold text-slate-900">Resumo</h1>
+		<div class="flex items-center gap-3">
+			{#if refreshMsg}
+				<span class="text-xs text-slate-500">{refreshMsg}</span>
+			{/if}
+			<form
+				method="POST"
+				action="?/refresh"
+				use:enhance={() => {
+					refreshing = true;
+					refreshMsg = '';
+					return async ({ result, update }) => {
+						refreshing = false;
+						if (result.type === 'success') {
+							const d = result.data as { refreshed: number; failed: string[] };
+							refreshMsg = d.failed.length
+								? `${d.refreshed} atualizadas; falhou: ${d.failed.join(', ')}`
+								: `${d.refreshed} cotações atualizadas`;
+						} else refreshMsg = 'Erro ao atualizar';
+						await update({ reset: false });
+					};
+				}}
+			>
+				<button
+					disabled={refreshing}
+					class="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+				>
+					{refreshing ? 'Atualizando…' : 'Atualizar cotações'}
+				</button>
+			</form>
+			<a
+				href={resolve('/investimentos/lancamentos')}
+				class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+			>
+				+ Novo lançamento
+			</a>
+		</div>
+	</div>
+
+	<div class="mb-7 grid grid-cols-3 gap-5">
+		<div class="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
+			<div class="mb-1 text-sm font-medium text-slate-500">Patrimônio</div>
+			<div class="text-2xl font-bold text-slate-800">{fmt(worth)}</div>
+			<div class="mt-1 text-xs text-slate-400">
+				{data.positions.length} ativos em {byType.length} classes{data.pricesDate
+					? ` · cotações de ${formatDate(data.pricesDate)}`
+					: ''}
+			</div>
+		</div>
+		<div class="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
+			<div class="mb-1 text-sm font-medium text-slate-500">Variação sobre o investido</div>
+			<div class="text-2xl font-bold {gainCls(gain)}">
+				{fmtSigned(gain)}
+				<span class="text-base">({fmtPctSigned(invested ? (gain / invested) * 100 : null)})</span>
+			</div>
+			<div class="mt-1 text-xs text-slate-400">investido {fmt(invested)} · pelo preço médio</div>
+		</div>
+		<div class="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
+			<div class="mb-1 text-sm font-medium text-slate-500">Proventos (12 meses)</div>
+			<div class="text-2xl font-bold text-emerald-600">{fmt(data.dividends12m)}</div>
+			<div class="mt-1 text-xs text-slate-400">
+				média {fmt(data.dividends12m / 12)}/mês · {fmt(data.dividendsTotal)} desde o início
+			</div>
+		</div>
+	</div>
+
+	{#if data.positions.length === 0}
+		<div class="rounded-xl border border-slate-100 bg-white py-16 text-center text-sm text-slate-400 shadow-sm">
+			Nenhum ativo na carteira.
+			<a href={resolve('/investimentos/lancamentos')} class="ml-1 text-indigo-600 hover:underline">Lançar →</a>
+		</div>
+	{:else}
+		<div class="mb-7 grid grid-cols-[3fr_2fr] gap-5">
+			<section class="rounded-xl border border-slate-100 bg-white shadow-sm">
+				<h2 class="border-b border-slate-100 px-5 py-3 font-semibold text-slate-800">Evolução do valor investido</h2>
+				<div class="p-4"><EChart option={evolutionOption} height="260px" /></div>
+			</section>
+			<section class="rounded-xl border border-slate-100 bg-white shadow-sm">
+				<h2 class="border-b border-slate-100 px-5 py-3 font-semibold text-slate-800">Alocação por classe</h2>
+				<div class="p-4"><EChart option={pieOption} height="260px" /></div>
+			</section>
+		</div>
+
+		<section class="overflow-x-auto rounded-xl border border-slate-100 bg-white shadow-sm">
+			<h2 class="px-5 py-3 font-semibold text-slate-800">
+				Meus ativos <span class="text-slate-400">({data.positions.length})</span>
+			</h2>
+			<table class="w-full text-sm">
+				<thead class="bg-slate-50 text-xs text-slate-500">
+					<tr>
+						<th class="px-5 py-2 text-left font-medium">Ativo</th>
+						<th class="px-5 py-2 text-right font-medium">Quantidade</th>
+						<th class="px-5 py-2 text-right font-medium">Preço médio</th>
+						<th class="px-5 py-2 text-right font-medium">Cotação</th>
+						<th class="px-5 py-2 text-right font-medium">Valor atual</th>
+						<th class="px-5 py-2 text-right font-medium">Variação</th>
+						<th class="px-5 py-2 text-right font-medium">% na carteira</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each byType as t (t.key)}
+						<tr class="border-t border-slate-200 bg-slate-50/60">
+							<td class="px-5 py-2 font-semibold text-slate-700" colspan="4">
+								<span class="mr-2 inline-block h-2.5 w-2.5 rounded-sm" style="background: {t.color}"></span>{t.label}
+								<span class="ml-1 text-xs font-normal text-slate-400">({t.positions.length})</span>
+							</td>
+							<td class="px-5 py-2 text-right font-semibold text-slate-700">{fmt(t.value)}</td>
+							<td class="px-5 py-2 text-right font-semibold {gainCls(t.value - t.cost)}">
+								{fmtPctSigned(t.cost ? ((t.value - t.cost) / t.cost) * 100 : null)}
+							</td>
+							<td class="px-5 py-2 text-right font-semibold text-slate-700">{fmtPct((t.value / worth) * 100)}</td>
+						</tr>
+						{#each t.positions as p (p.ticker)}
+							<tr class="border-t border-slate-100">
+								<td class="px-5 py-2 pl-10 font-medium text-slate-800">{p.ticker}</td>
+								<td class="px-5 py-2 text-right text-slate-600">{fmtQty(p.quantity)}</td>
+								<td class="px-5 py-2 text-right text-slate-600">{fmt(p.avgPrice)}</td>
+								<td class="px-5 py-1 text-right">
+									{#if display.hidden}
+										<span class="text-slate-600">••••••</span>
+									{:else}
+										<form method="POST" action="?/price" use:enhance={() => async ({ update }) => update({ reset: false })}>
+											<input type="hidden" name="ticker" value={p.ticker} />
+											<input
+												name="price"
+												inputmode="decimal"
+												placeholder="informar"
+												value={priceInput(p.price)}
+												onchange={(e) => e.currentTarget.form?.requestSubmit()}
+												class="w-24 rounded border border-transparent bg-transparent px-2 py-1 text-right text-sm text-slate-600 hover:border-slate-200 focus:border-indigo-500 focus:bg-white focus:outline-none"
+											/>
+										</form>
+									{/if}
+								</td>
+								<td class="px-5 py-2 text-right text-slate-800">{fmt(p.value)}</td>
+								<td class="px-5 py-2 text-right {gainCls(p.gain)}">{fmtPctSigned(p.gainPct)}</td>
+								<td class="px-5 py-2 text-right text-slate-600">{fmtPct((p.value / worth) * 100)}</td>
+							</tr>
+						{/each}
+					{/each}
+				</tbody>
+			</table>
+		</section>
+	{/if}
+</div>

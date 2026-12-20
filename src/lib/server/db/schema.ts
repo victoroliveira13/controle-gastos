@@ -79,3 +79,42 @@ export const goals = sqliteTable('goals', {
 		.default(sql`(datetime('now'))`)
 });
 
+
+// Investimentos: sem cadastro de ativo; ticker e tipo vêm de cada operação
+export const assetOperations = sqliteTable('asset_operations', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	ticker: text('ticker').notNull(),
+	assetType: text('asset_type').notNull(), // chave de ASSET_TYPES
+	type: text('type', { enum: ['buy', 'sell', 'adjust'] }).notNull(),
+	date: text('date').notNull(), // YYYY-MM-DD
+	quantity: real('quantity').notNull(), // negativa só em ajuste (grupamento)
+	price: real('price').notNull(), // 0 em ajuste
+	createdAt: text('created_at')
+		.notNull()
+		.default(sql`(datetime('now'))`)
+});
+
+export const dividends = sqliteTable('dividends', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	ticker: text('ticker').notNull(),
+	assetType: text('asset_type').notNull(), // chave de ASSET_TYPES
+	kind: text('kind').notNull(), // chave de DIVIDEND_KINDS
+	exDate: text('ex_date'), // data com, YYYY-MM-DD
+	payDate: text('pay_date').notNull(), // YYYY-MM-DD; futura = a receber
+	quantity: real('quantity'),
+	perShare: real('per_share'),
+	// Valor que caiu na conta (JCP já com IR descontado)
+	netAmount: real('net_amount').notNull(),
+	// Calculado a partir do Yahoo (valor bruto, data de pagamento aproximada); some ao confirmar editando
+	estimated: integer('estimated', { mode: 'boolean' }).notNull().default(false),
+	createdAt: text('created_at')
+		.notNull()
+		.default(sql`(datetime('now'))`)
+});
+
+// Cotação atual informada à mão (sem integração com cotação)
+export const assetPrices = sqliteTable('asset_prices', {
+	ticker: text('ticker').primaryKey(),
+	price: real('price').notNull(),
+	updatedAt: text('updated_at').notNull() // YYYY-MM-DD
+});
