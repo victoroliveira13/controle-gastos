@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calcPositions, estimateDividends, filterOperations, investedByMonth, operationTotals, summarizeDividends, withPrices, type Operation } from './investimentos';
+import { calcPositions, dividendSeries, estimateDividends, isStalePrice, filterOperations, investedByMonth, operationTotals, summarizeDividends, withPrices, type Operation } from './investimentos';
 
 const op = (o: Partial<Operation>): Operation => ({
 	ticker: 'ITSA4',
@@ -215,5 +215,35 @@ describe('filterOperations e operationTotals', () => {
 
 	it('totaliza compras e vendas em R$ e ignora o ajuste no dinheiro', () => {
 		expect(operationTotals(rows)).toEqual({ bought: 300, sold: 60, count: 4 });
+	});
+});
+
+describe('dividendSeries', () => {
+	const rows = [
+		{ ticker: 'A', payDate: '2024-03-10', netAmount: 5 },
+		{ ticker: 'A', payDate: '2026-11-10', netAmount: 7 },
+		{ ticker: 'B', payDate: '2027-01-10', netAmount: 3 }
+	];
+
+	it('mensal: janela de N meses até o último mês a receber', () => {
+		const r = dividendSeries(rows, '2026-12-20', 24);
+		expect(r.months[0]).toBe('2025-01');
+		expect(r.months.at(-1)).toBe('2027-01');
+		expect(r.received[r.months.indexOf('2026-11')]).toBe(7);
+		expect(r.toReceive.at(-1)).toBe(3);
+	});
+
+	it('anual: do primeiro ano com provento até o último, ignorando a janela', () => {
+		const r = dividendSeries(rows, '2026-12-20', 12, true);
+		expect(r.months).toEqual(['2024', '2025', '2026', '2027']);
+		expect(r.received).toEqual([5, 0, 7, 0]);
+		expect(r.toReceive).toEqual([0, 0, 0, 3]);
+	});
+});
+
+describe('isStalePrice', () => {
+	it('tolera fim de semana e dá como velha acima de 4 dias', () => {
+		expect(isStalePrice('2026-12-18', '2026-12-21')).toBe(false);
+		expect(isStalePrice('2026-12-16', '2026-12-21')).toBe(true);
 	});
 });

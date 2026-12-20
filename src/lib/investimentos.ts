@@ -110,13 +110,6 @@ export function summarizeDividends(rows: Dividend[], today: string) {
 	const byTicker12m = new Map<string, number>();
 	for (const r of last12) byTicker12m.set(r.ticker, (byTicker12m.get(r.ticker) ?? 0) + r.netAmount);
 
-	// Gráfico: últimos 12 meses + meses futuros com valor a receber
-	const lastYM = toReceive.reduce((max, r) => (ymOf(r.payDate) > max ? ymOf(r.payDate) : max), currentYM);
-	const months: string[] = [];
-	for (let ym = fromYM; ym <= lastYM; ym = addMonths(ym, 1)) months.push(ym);
-	const sumByMonth = (list: Dividend[]) =>
-		months.map((ym) => list.filter((r) => ymOf(r.payDate) === ym).reduce((s, r) => s + r.netAmount, 0));
-
 	// Histórico: média do ano corrente só pelos meses já passados
 	const [cy, cm] = currentYM.split('-').map(Number);
 	const years = [...new Set(received.map((r) => Number(r.payDate.slice(0, 4))))].sort((a, b) => b - a);
@@ -136,8 +129,31 @@ export function summarizeDividends(rows: Dividend[], today: string) {
 		average12m: total12m / 12,
 		toReceive: toReceive.reduce((s, r) => s + r.netAmount, 0),
 		byTicker12m: [...byTicker12m].map(([ticker, value]) => ({ ticker, value })).sort((a, b) => b.value - a.value),
-		chart: { months, received: sumByMonth(received), toReceive: sumByMonth(toReceive) },
+		chart: dividendSeries(rows, today, 12),
 		history
+	};
+}
+
+/**
+ * Série do gráfico de proventos: os últimos `months` meses mais os futuros com valor a receber.
+ * Com yearly, agrupa por ano, do primeiro provento até o último ano com pagamento.
+ */
+export function dividendSeries(rows: Dividend[], today: string, months: number, yearly = false) {
+	const currentYM = ymOf(today);
+	const lastYM = rows.reduce((max, r) => (ymOf(r.payDate) > max ? ymOf(r.payDate) : max), currentYM);
+	const keyOf = yearly ? (d: string) => d.slice(0, 4) : ymOf;
+	const first = yearly
+		? (rows.map((r) => r.payDate.slice(0, 4)).sort()[0] ?? currentYM.slice(0, 4))
+		: addMonths(currentYM, -(months - 1));
+	const keys: string[] = [];
+	if (yearly) for (let y = Number(first); y <= Number(lastYM.slice(0, 4)); y++) keys.push(String(y));
+	else for (let ym = first; ym <= lastYM; ym = addMonths(ym, 1)) keys.push(ym);
+	const sumBy = (list: Dividend[]) =>
+		keys.map((k) => list.filter((r) => keyOf(r.payDate) === k).reduce((s, r) => s + r.netAmount, 0));
+	return {
+		months: keys,
+		received: sumBy(rows.filter((r) => r.payDate <= today)),
+		toReceive: sumBy(rows.filter((r) => r.payDate > today))
 	};
 }
 
@@ -186,6 +202,13 @@ export function operationTotals(rows: Operation[]) {
 		else if (r.type === 'sell') sold += r.quantity * r.price;
 	}
 	return { bought, sold, count: rows.length };
+}
+
+/** Dias corridos sem atualizar a cotação a partir dos quais ela é dada como velha (cobre fim de semana e feriado) */
+export const STALE_PRICE_DAYS = 4;
+
+export function isStalePrice(priceDate: string, today: string, days = STALE_PRICE_DAYS) {
+	return (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${priceDate}T00:00:00Z`)) / 86400000 > days;
 }
 
 export interface PricedPosition extends Position {

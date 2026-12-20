@@ -32,6 +32,8 @@ export const load: PageServerLoad = () => {
 			Object.fromEntries(prices.map((p) => [p.ticker, p.price]))
 		),
 		pricesDate: prices.map((p) => p.updatedAt).sort()[0] ?? null,
+		priceDates: Object.fromEntries(prices.map((p) => [p.ticker, p.updatedAt])),
+		today: todayISO(),
 		evolution: evolution(ops),
 		dividendsTotal: total,
 		dividends12m: total12m
