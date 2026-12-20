@@ -272,7 +272,7 @@
 						onclick={toggleAll}
 						title={allCollapsed ? 'Expandir todas as classes' : 'Recolher todas as classes'}
 						aria-label={allCollapsed ? 'Expandir todas as classes' : 'Recolher todas as classes'}
-						class="ml-1 grid h-7 w-7 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
+						class="ml-auto grid h-7 w-7 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
 					>
 						<svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							{#if allCollapsed}
