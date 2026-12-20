@@ -5,7 +5,7 @@
 	import EChart from '$lib/components/EChart.svelte';
 	import { formatBRL, formatDate, monthLabel } from '$lib/utils/format';
 	import { display } from '$lib/display.svelte';
-	import { ASSET_TYPES, type PricedPosition } from '$lib/investimentos';
+	import { ASSET_TYPES, isStalePrice, type PricedPosition } from '$lib/investimentos';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -63,6 +63,8 @@
 	const invested = $derived(data.positions.reduce((s, p) => s + p.cost, 0));
 	const worth = $derived(data.positions.reduce((s, p) => s + p.value, 0));
 	const gain = $derived(worth - invested);
+	// Rentabilidade soma os proventos já recebidos ao ganho de preço
+	const totalReturn = $derived(invested ? ((gain + data.dividendsTotal) / invested) * 100 : null);
 	// Só os tipos com posição, do maior para o menor
 	const byType = $derived(
 		Object.entries(ASSET_TYPES)
@@ -190,6 +192,9 @@
 				<span class="text-base">({fmtPctSigned(invested ? (gain / invested) * 100 : null)})</span>
 			</div>
 			<div class="mt-1 text-xs text-slate-400">investido {fmt(invested)} · pelo preço médio</div>
+			<div class="mt-0.5 text-xs text-slate-500">
+				Rentabilidade com proventos: <span class="font-semibold {gainCls(totalReturn ?? 0)}">{fmtPctSigned(totalReturn)}</span>
+			</div>
 		</div>
 		<div class="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
 			<div class="mb-1 text-sm font-medium text-slate-500">Proventos (12 meses)</div>
@@ -282,8 +287,9 @@
 								</td>
 							<td class="px-5 py-2 text-right font-semibold text-slate-700">{fmt(t.value)}</td>
 							<td class="px-5 py-2 text-right font-semibold {gainCls(t.value - t.cost)}">
-								{fmtPctSigned(t.cost ? ((t.value - t.cost) / t.cost) * 100 : null)}
-							</td>
+									{fmtPctSigned(t.cost ? ((t.value - t.cost) / t.cost) * 100 : null)}
+									<div class="text-xs font-normal">{fmtSigned(t.value - t.cost)}</div>
+								</td>
 							<td class="px-5 py-2 text-right font-semibold text-slate-700">{fmtPct((t.value / worth) * 100)}</td>
 						</tr>
 						{#each collapsed.includes(t.key) ? [] : t.positions as p (p.ticker)}
@@ -306,10 +312,22 @@
 												class="w-24 rounded border border-transparent bg-transparent px-2 py-1 text-right text-sm text-slate-600 hover:border-slate-200 focus:border-indigo-500 focus:bg-white focus:outline-none"
 											/>
 										</form>
-									{/if}
-								</td>
+											{#if data.priceDates[p.ticker]}
+												{@const stale = isStalePrice(data.priceDates[p.ticker], data.today)}
+												<div
+													class="pr-2 text-right text-[10px] {stale ? 'font-medium text-amber-600' : 'text-slate-400'}"
+													title={stale ? 'Cotação desatualizada: use Atualizar cotações' : ''}
+												>
+													{stale ? '⚠ ' : ''}{formatDate(data.priceDates[p.ticker])}
+												</div>
+											{/if}
+										{/if}
+									</td>
 								<td class="px-5 py-2 text-right text-slate-800">{fmt(p.value)}</td>
-								<td class="px-5 py-2 text-right {gainCls(p.gain)}">{fmtPctSigned(p.gainPct)}</td>
+								<td class="px-5 py-2 text-right {gainCls(p.gain)}">
+										{fmtPctSigned(p.gainPct)}
+										<div class="text-xs">{fmtSigned(p.gain)}</div>
+									</td>
 								<td class="px-5 py-2 text-right text-slate-600">{fmtPct((p.value / worth) * 100)}</td>
 							</tr>
 						{/each}
