@@ -39,6 +39,7 @@
 			href: '/investimentos' as const,
 			nav: [
 				{ href: '/investimentos', label: 'Resumo' },
+				{ href: '/investimentos/proventos', label: 'Proventos' },
 				{ href: '/investimentos/lancamentos', label: 'Lançamentos' }
 			]
 		}
