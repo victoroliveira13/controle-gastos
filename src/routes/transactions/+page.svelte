@@ -87,7 +87,8 @@
 			description: tx.description,
 			categoryId: tx.categoryId,
 			refMonth: tx.refMonth,
-			discount: tx.discount
+			discount: tx.discount,
+			goalId: tx.goalId
 		};
 		modalOpen = true;
 	}
@@ -331,6 +332,9 @@
 							{#if tx.refMonth}
 								<span class="ml-1 rounded bg-indigo-50 px-1.5 py-0.5 text-xs font-medium text-indigo-700" title="Parcela quitada de outro mês">parcela {monthLabel(tx.refMonth)}</span>
 							{/if}
+							{#if tx.goalName}
+								<span class="ml-1 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700" title="Guardado na meta">🎯 {tx.goalName}</span>
+							{/if}
 							{#if tx.discount > 0}
 								<span class="ml-1 rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-700" title="Desconto por antecipação">−{fmt(tx.discount)}</span>
 							{/if}
@@ -389,6 +393,7 @@
 <TransactionModal
 	open={modalOpen}
 	categories={data.allCategories as CategoryOption[]}
+	goals={data.allGoals}
 	transaction={editing}
 	{defaultDate}
 	onClose={() => (modalOpen = false)}

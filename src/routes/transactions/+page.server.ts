@@ -1,6 +1,6 @@
 import type { PageServerLoad, Actions } from './$types';
 import { db } from '$lib/server/db/index';
-import { transactions, categories, categoryGroups } from '$lib/server/db/schema';
+import { transactions, categories, categoryGroups, goals } from '$lib/server/db/schema';
 import { eq, and, desc, asc, sql, inArray } from 'drizzle-orm';
 import { fail } from '@sveltejs/kit';
 import { getInitialBalance } from '$lib/server/db/settings';
@@ -16,6 +16,10 @@ function parseCompetence(fd: FormData, date: string) {
 	const refMonth = /^\d{4}-\d{2}$/.test(raw) && raw !== date.slice(0, 7) ? raw : null;
 	const discount = Math.max(parseFloat(String(fd.get('discount') ?? '0')) || 0, 0);
 	return { refMonth, discount };
+}
+
+function parseGoalId(fd: FormData) {
+	return Number(fd.get('goalId')) || null;
 }
 
 export const load: PageServerLoad = ({ url }) => {
@@ -36,6 +40,8 @@ export const load: PageServerLoad = ({ url }) => {
 			description: transactions.description,
 			refMonth: transactions.refMonth,
 			discount: transactions.discount,
+			goalId: transactions.goalId,
+			goalName: goals.name,
 			categoryId: transactions.categoryId,
 			categoryName: categories.name,
 			categoryCode: categories.code,
@@ -45,6 +51,7 @@ export const load: PageServerLoad = ({ url }) => {
 		.from(transactions)
 		.innerJoin(categories, eq(transactions.categoryId, categories.id))
 		.innerJoin(categoryGroups, eq(categories.groupId, categoryGroups.id))
+		.leftJoin(goals, eq(transactions.goalId, goals.id))
 		.where(and(...conditions))
 		.orderBy(asc(transactions.date), asc(transactions.id))
 		.all();
@@ -98,8 +105,15 @@ export const load: PageServerLoad = ({ url }) => {
 			.where(sql`strftime('%Y', ${transactions.date}) = ${ym.slice(0, 4)}`)
 			.get()?.total ?? 0;
 
+	const allGoals = db
+		.select({ id: goals.id, name: goals.name })
+		.from(goals)
+		.orderBy(asc(goals.priority), asc(goals.id))
+		.all();
+
 	return {
 		discountYear,
+		allGoals,
 		rows,
 		allCategories,
 		ym,
@@ -119,12 +133,13 @@ export const actions: Actions = {
 		const categoryId = Number(fd.get('categoryId'));
 		const description = (fd.get('description') as string) || null;
 		const { refMonth, discount } = parseCompetence(fd, date);
+		const goalId = parseGoalId(fd);
 
 		if (!amount || amount <= 0) return fail(400, { error: 'Valor inválido' });
 		if (!date) return fail(400, { error: 'Data obrigatória' });
 		if (!categoryId) return fail(400, { error: 'Categoria obrigatória' });
 
-		db.insert(transactions).values({ amount, type, date, categoryId, description, refMonth, discount }).run();
+		db.insert(transactions).values({ amount, type, date, categoryId, description, refMonth, discount, goalId }).run();
 		return { success: true };
 	},
 
@@ -137,11 +152,12 @@ export const actions: Actions = {
 		const categoryId = Number(fd.get('categoryId'));
 		const description = (fd.get('description') as string) || null;
 		const { refMonth, discount } = parseCompetence(fd, date);
+		const goalId = parseGoalId(fd);
 
 		if (!id) return fail(400, { error: 'ID inválido' });
 
 		db.update(transactions)
-			.set({ amount, type, date, categoryId, description, refMonth, discount })
+			.set({ amount, type, date, categoryId, description, refMonth, discount, goalId })
 			.where(eq(transactions.id, id))
 			.run();
 		return { success: true };

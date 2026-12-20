@@ -58,6 +58,8 @@ export const transactions = sqliteTable('transactions', {
 	refMonth: text('ref_month'),
 	// Desconto obtido por pagar antes do vencimento (R$). Informativo: amount já é o valor pago.
 	discount: real('discount').notNull().default(0),
+	// Meta para onde vai o dinheiro guardado (só em lançamentos de investimento). Soma no guardado da meta.
+	goalId: integer('goal_id').references(() => goals.id),
 	createdAt: text('created_at')
 		.notNull()
 		.default(sql`(datetime('now'))`)

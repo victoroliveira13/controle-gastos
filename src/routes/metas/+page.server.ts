@@ -1,6 +1,6 @@
 import type { PageServerLoad, Actions } from './$types';
 import { db } from '$lib/server/db/index';
-import { goals } from '$lib/server/db/schema';
+import { goals, transactions } from '$lib/server/db/schema';
 import { eq, asc, sql } from 'drizzle-orm';
 import { fail } from '@sveltejs/kit';
 
@@ -18,8 +18,25 @@ function readGoal(fd: FormData) {
 	};
 }
 
+// Soma dos lançamentos de investimento ligados à meta
+const linkedSum = sql<number>`(SELECT COALESCE(SUM(${transactions.amount}), 0) FROM ${transactions} WHERE ${transactions.goalId} = ${goals.id})`;
+
 export const load: PageServerLoad = () => {
-	const rows = db.select().from(goals).orderBy(asc(goals.priority), asc(goals.id)).all();
+	// savedAmount gravado são os ajustes manuais (guardar/retirar); o total soma os lançamentos ligados
+	const rows = db
+		.select({
+			id: goals.id,
+			name: goals.name,
+			targetAmount: goals.targetAmount,
+			savedAmount: sql<number>`ROUND(${goals.savedAmount} + ${linkedSum}, 2)`,
+			targetDate: goals.targetDate,
+			priority: goals.priority,
+			notes: goals.notes,
+			createdAt: goals.createdAt
+		})
+		.from(goals)
+		.orderBy(asc(goals.priority), asc(goals.id))
+		.all();
 	return { goals: rows };
 };
 
@@ -51,7 +68,8 @@ export const actions: Actions = {
 		const sign = fd.get('direction') === 'out' ? -1 : 1;
 		if (!id || amount <= 0) return fail(400, { error: 'Valor inválido' });
 		db.update(goals)
-			.set({ savedAmount: sql`MAX(0, ROUND(${goals.savedAmount} + ${sign * amount}, 2))` })
+			// Total (ajustes + lançamentos) nunca fica negativo
+			.set({ savedAmount: sql`MAX(-${linkedSum}, ROUND(${goals.savedAmount} + ${sign * amount}, 2))` })
 			.where(eq(goals.id, id))
 			.run();
 		return { success: true };
@@ -61,7 +79,10 @@ export const actions: Actions = {
 		const fd = await request.formData();
 		const id = Number(fd.get('id'));
 		if (!id) return fail(400, { error: 'ID inválido' });
-		db.delete(goals).where(eq(goals.id, id)).run();
+		db.transaction((tx) => {
+			tx.update(transactions).set({ goalId: null }).where(eq(transactions.goalId, id)).run();
+			tx.delete(goals).where(eq(goals.id, id)).run();
+		});
 		return { success: true };
 	}
 };

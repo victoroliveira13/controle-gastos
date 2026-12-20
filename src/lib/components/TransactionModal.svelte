@@ -20,27 +20,38 @@
 		categoryId: number;
 		refMonth?: string | null;
 		discount?: number;
+		goalId?: number | null;
+	}
+
+	export interface GoalOption {
+		id: number;
+		name: string;
 	}
 
 	interface Props {
 		open: boolean;
 		categories: CategoryOption[];
+		goals: GoalOption[];
 		transaction?: TransactionRow | null;
 		defaultDate?: string;
 		onClose: () => void;
 	}
 
-	let { open, categories, transaction = null, defaultDate, onClose }: Props = $props();
+	let { open, categories, goals, transaction = null, defaultDate, onClose }: Props = $props();
 
 	let dialog: HTMLDialogElement;
 	let formType = $state<'income' | 'expense'>('expense');
 	let rawCents = $state(0);
 	let formDate = $state('');
+	let formCategoryId = $state<number | ''>('');
+
+	const INVESTMENT_CATEGORY_CODE = 'F3';
 
 	$effect(() => {
 		formType = transaction?.type ?? 'expense';
 		rawCents = Math.round((transaction?.amount ?? 0) * 100);
 		formDate = transaction?.date ?? defaultDate ?? todayISO();
+		formCategoryId = transaction?.categoryId ?? '';
 		if (open) dialog?.showModal();
 		else dialog?.close();
 	});
@@ -60,6 +71,10 @@
 	);
 
 	const filteredCategories = $derived(categories.filter((c) => c.isIncome === (formType === 'income')));
+
+	const isInvestment = $derived(
+		categories.find((c) => c.id === formCategoryId)?.code === INVESTMENT_CATEGORY_CODE
+	);
 
 	const isEdit = $derived(transaction != null);
 	const title = $derived(isEdit ? 'Editar Lançamento' : 'Novo Lançamento');
@@ -160,17 +175,37 @@
 				<select
 					id="categoryId"
 					name="categoryId"
+					bind:value={formCategoryId}
 					required
 					class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
 				>
 					<option value="">Selecione...</option>
 					{#each filteredCategories as cat}
-						<option value={cat.id} selected={cat.id === transaction?.categoryId}>
+						<option value={cat.id}>
 							{cat.code} — {cat.name}
 						</option>
 					{/each}
 				</select>
 			</div>
+
+			{#if isInvestment}
+				<div>
+					<label for="goalId" class="mb-1.5 block text-sm font-medium text-gray-700"
+						>Meta <span class="text-gray-400">(opcional)</span></label
+					>
+					<select
+						id="goalId"
+						name="goalId"
+						class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+					>
+						<option value="">Nenhuma</option>
+						{#each goals as goal}
+							<option value={goal.id} selected={goal.id === transaction?.goalId}>{goal.name}</option>
+						{/each}
+					</select>
+					<p class="mt-1 text-xs text-gray-400">O valor entra no guardado da meta.</p>
+				</div>
+			{/if}
 
 			<!-- Descrição -->
 			<div>
