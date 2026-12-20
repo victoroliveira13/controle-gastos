@@ -23,6 +23,9 @@
 
 	let modalOpen = $state(false);
 	let editing = $state<Row | null>(null);
+	// Duplicar: novo lançamento com os campos de outro, menos a data
+	let template = $state<Row | null>(null);
+	const base = $derived(editing ?? template);
 	let deleting = $state<Row | null>(null);
 	let error = $state('');
 		let opType = $state<'buy' | 'sell' | 'adjust'>('buy');
@@ -46,13 +49,21 @@
 
 	function openCreate() {
 		editing = null;
+		template = null;
 		opType = 'buy';
 		error = '';
 		modalOpen = true;
 	}
 
+	function openDuplicate(r: Row) {
+		openCreate();
+		template = r;
+		opType = r.type;
+	}
+
 	function openEdit(r: Row) {
 		editing = r;
+		template = null;
 		opType = r.type;
 		error = '';
 		modalOpen = true;
@@ -145,7 +156,8 @@
 							{r.type === 'adjust' ? '—' : fmt(r.quantity * r.price)}
 						</td>
 						<td class="px-4 py-2 text-right whitespace-nowrap">
-							<button onclick={() => openEdit(r)} class="text-xs text-slate-400 hover:text-indigo-600">✏️</button>
+							<button onclick={() => openDuplicate(r)} title="Duplicar" class="text-xs text-slate-400 hover:text-indigo-600">⧉</button>
+							<button onclick={() => openEdit(r)} class="ml-2 text-xs text-slate-400 hover:text-indigo-600">✏️</button>
 							<button onclick={() => (deleting = r)} class="ml-2 text-xs text-slate-400 hover:text-red-600">🗑️</button>
 						</td>
 					</tr>
@@ -230,7 +242,7 @@
 							name="ticker"
 							required
 							placeholder="ITSA4"
-							value={editing?.ticker ?? ''}
+							value={base?.ticker ?? ''}
 							class="{inputCls} uppercase"
 						/>
 					</label>
@@ -238,7 +250,7 @@
 						<span class="mb-1 block text-slate-600">Tipo de ativo</span>
 						<select name="assetType" required class={inputCls}>
 							{#each Object.entries(ASSET_TYPES) as [key, label] (key)}
-								<option value={key} selected={editing?.assetType === key}>{label}</option>
+								<option value={key} selected={base?.assetType === key}>{label}</option>
 							{/each}
 						</select>
 					</label>
@@ -250,7 +262,7 @@
 							name="quantity"
 							required
 							inputmode="decimal"
-							value={editing ? toInput(editing.quantity) : ''}
+							value={base ? toInput(base.quantity) : ''}
 							class={inputCls}
 						/>
 					</label>
@@ -261,7 +273,7 @@
 							required={opType !== 'adjust'}
 							disabled={opType === 'adjust'}
 							inputmode="decimal"
-							value={editing ? toInput(editing.price) : ''}
+							value={base ? toInput(base.price) : ''}
 							class={inputCls}
 						/>
 					</label>
