@@ -47,7 +47,31 @@
 		fTicker = fType = fOp = fFrom = fTo = '';
 	}
 
+	// Preço sugerido: fechamento do dia; só preenche campo vazio ou já preenchido por uma sugestão
+	let suggestion = $state('');
+	let autoFilled = false;
+	let suggestSeq = 0;
+
+	async function suggestPrice(form: HTMLFormElement) {
+		const field = (name: string) => (form.elements.namedItem(name) as HTMLInputElement).value;
+		const price = form.elements.namedItem('price') as HTMLInputElement;
+		const seq = ++suggestSeq;
+		if (editing || field('type') === 'adjust' || !field('ticker') || !field('date')) return;
+		const qs = new URLSearchParams({ ticker: field('ticker'), assetType: field('assetType'), date: field('date') });
+		const found: { date: string; close: number } | null = await fetch(`/investimentos/lancamentos/preco?${qs}`)
+			.then((res) => res.json())
+			.catch(() => null);
+		if (seq !== suggestSeq) return;
+		suggestion = found ? `fechamento de ${formatDate(found.date)}` : '';
+		if (found && (price.value === '' || autoFilled)) {
+			price.value = toInput(Math.round(found.close * 100) / 100);
+			autoFilled = true;
+		}
+	}
+
 	function openCreate() {
+		suggestion = '';
+		autoFilled = false;
 		editing = null;
 		template = null;
 		opType = 'buy';
@@ -207,6 +231,10 @@
 				method="POST"
 				action={editing ? '?/update' : '?/create'}
 				class="space-y-3"
+				onchange={(e) => {
+					if (['ticker', 'assetType', 'date', 'type'].includes((e.target as HTMLInputElement).name))
+						suggestPrice(e.currentTarget);
+				}}
 				use:enhance={() => {
 					return async ({ result, update }) => {
 						if (result.type === 'failure') {
@@ -274,10 +302,14 @@
 							disabled={opType === 'adjust'}
 							inputmode="decimal"
 							value={base ? toInput(base.price) : ''}
+							oninput={() => (autoFilled = false)}
 							class={inputCls}
 						/>
 					</label>
 				</div>
+				{#if suggestion && !editing}
+					<p class="text-xs text-slate-400">Preço sugerido: {suggestion}. Edite se foi outro.</p>
+				{/if}
 				{#if opType === 'adjust'}
 					<p class="text-xs text-slate-400">
 						Bonificação, desdobramento ou grupamento: informe a quantidade que entra (ou negativa, que sai). O custo total não muda.
