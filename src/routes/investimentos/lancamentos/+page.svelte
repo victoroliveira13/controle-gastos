@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { formatBRL, formatDate, todayISO } from '$lib/utils/format';
 	import { display } from '$lib/display.svelte';
-	import { ASSET_TYPES } from '$lib/investimentos';
+	import { ASSET_TYPES, filterOperations, operationTotals } from '$lib/investimentos';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -25,7 +25,23 @@
 	let editing = $state<Row | null>(null);
 	let deleting = $state<Row | null>(null);
 	let error = $state('');
-	let opType = $state<'buy' | 'sell' | 'adjust'>('buy');
+		let opType = $state<'buy' | 'sell' | 'adjust'>('buy');
+
+	let fTicker = $state('');
+	let fType = $state('');
+	let fOp = $state('');
+	let fFrom = $state('');
+	let fTo = $state('');
+
+	const filtered = $derived(
+		filterOperations(data.rows, { ticker: fTicker, assetType: fType, type: fOp, from: fFrom, to: fTo })
+	);
+	const totals = $derived(operationTotals(filtered));
+	const hasFilter = $derived(!!(fTicker || fType || fOp || fFrom || fTo));
+
+	function clearFilters() {
+		fTicker = fType = fOp = fFrom = fTo = '';
+	}
 
 	function openCreate() {
 		editing = null;
@@ -56,6 +72,42 @@
 		</button>
 	</div>
 
+	<div class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
+		<label class="text-xs text-slate-500">
+			<span class="mb-1 block">Ativo</span>
+			<input bind:value={fTicker} placeholder="Buscar ticker" class="{inputCls} w-36 uppercase" />
+		</label>
+		<label class="text-xs text-slate-500">
+			<span class="mb-1 block">Tipo de ativo</span>
+			<select bind:value={fType} class="{inputCls} w-40">
+				<option value="">Todos</option>
+				{#each Object.entries(ASSET_TYPES) as [key, label] (key)}
+					<option value={key}>{label}</option>
+				{/each}
+			</select>
+		</label>
+		<label class="text-xs text-slate-500">
+			<span class="mb-1 block">Operação</span>
+			<select bind:value={fOp} class="{inputCls} w-32">
+				<option value="">Todas</option>
+				<option value="buy">Compra</option>
+				<option value="sell">Venda</option>
+				<option value="adjust">Ajuste</option>
+			</select>
+		</label>
+		<label class="text-xs text-slate-500">
+			<span class="mb-1 block">De</span>
+			<input type="date" bind:value={fFrom} class="{inputCls} w-40" />
+		</label>
+		<label class="text-xs text-slate-500">
+			<span class="mb-1 block">Até</span>
+			<input type="date" bind:value={fTo} class="{inputCls} w-40" />
+		</label>
+		{#if hasFilter}
+			<button onclick={clearFilters} class="pb-2 text-sm text-indigo-600 hover:underline">Limpar filtros</button>
+		{/if}
+	</div>
+
 	{#if error && !modalOpen}
 		<p class="mb-4 rounded-lg bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>
 	{/if}
@@ -75,7 +127,7 @@
 				</tr>
 			</thead>
 			<tbody>
-				{#each data.rows as r (r.id)}
+				{#each filtered as r (r.id)}
 					<tr class="border-t border-slate-100">
 						<td class="px-4 py-2 text-slate-600">{formatDate(r.date)}</td>
 						<td class="px-4 py-2 font-semibold text-slate-800">{r.ticker}</td>
@@ -99,12 +151,35 @@
 				{:else}
 					<tr>
 						<td colspan="8" class="px-4 py-10 text-center text-slate-400">
-							Nenhum lançamento.
-							<button onclick={openCreate} class="ml-1 text-indigo-600 hover:underline">Lançar →</button>
+							{#if hasFilter}
+								Nenhum lançamento com esses filtros.
+								<button onclick={clearFilters} class="ml-1 text-indigo-600 hover:underline">Limpar →</button>
+							{:else}
+								Nenhum lançamento.
+								<button onclick={openCreate} class="ml-1 text-indigo-600 hover:underline">Lançar →</button>
+							{/if}
 						</td>
 					</tr>
 				{/each}
 			</tbody>
+			{#if filtered.length}
+				<tfoot class="border-t border-slate-200 bg-slate-50 text-sm font-medium text-slate-700">
+					<tr>
+						<td class="px-4 py-2" colspan="3">
+							{totals.count} {totals.count === 1 ? 'lançamento' : 'lançamentos'}{hasFilter ? ' no filtro' : ''}
+						</td>
+						<td class="px-4 py-2 text-right" colspan="2">Comprado</td>
+						<td class="px-4 py-2 text-right text-emerald-700" colspan="2">{fmt(totals.bought)}</td>
+						<td></td>
+					</tr>
+					<tr>
+						<td colspan="3"></td>
+						<td class="px-4 pb-2 text-right" colspan="2">Vendido</td>
+						<td class="px-4 pb-2 text-right text-red-700" colspan="2">{fmt(totals.sold)}</td>
+						<td></td>
+					</tr>
+				</tfoot>
+			{/if}
 		</table>
 	</section>
 </div>
