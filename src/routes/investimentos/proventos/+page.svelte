@@ -19,7 +19,10 @@
 	let fType = $state('');
 	let fTicker = $state('');
 
-	const tickers = $derived([...new Set(data.rows.map((r) => r.ticker))].sort());
+	const types = $derived(Object.entries(ASSET_TYPES).filter(([key]) => data.rows.some((r) => r.assetType === key)));
+	const tickers = $derived(
+		[...new Set(data.rows.filter((r) => !fType || r.assetType === fType).map((r) => r.ticker))].sort()
+	);
 	const rows = $derived(
 		data.rows.filter((r) => (!fType || r.assetType === fType) && (!fTicker || r.ticker === fTicker))
 	);
@@ -161,9 +164,9 @@
 	</div>
 
 	<div class="mb-4 flex flex-wrap items-center gap-3">
-		<select bind:value={fType} aria-label="Tipo de ativo" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 focus:border-indigo-500 focus:outline-none">
+		<select bind:value={fType} onchange={() => (fTicker = '')} aria-label="Tipo de ativo" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 focus:border-indigo-500 focus:outline-none">
 			<option value="">Todos os tipos</option>
-			{#each Object.entries(ASSET_TYPES) as [key, label] (key)}
+			{#each types as [key, label] (key)}
 				<option value={key}>{label}</option>
 			{/each}
 		</select>
