@@ -5,7 +5,7 @@
 	import EChart from '$lib/components/EChart.svelte';
 	import { formatBRL, formatDate, monthLabel } from '$lib/utils/format';
 	import { display } from '$lib/display.svelte';
-	import { ASSET_TYPES } from '$lib/investimentos';
+	import { ASSET_TYPES, type PricedPosition } from '$lib/investimentos';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -26,6 +26,40 @@
 	let refreshing = $state(false);
 	let refreshMsg = $state('');
 
+	const PERIODS = [
+		{ label: '6 meses', months: 6 },
+		{ label: '12 meses', months: 12 },
+		{ label: 'Tudo', months: 0 }
+	];
+	let evoPeriod = $state(12);
+	let evoType = $state('todos');
+	let allocType = $state('todos');
+	let collapsed = $state<string[]>([]);
+
+	type SortKey = 'ticker' | 'quantity' | 'avgPrice' | 'price' | 'value' | 'gainPct';
+	let sortKey = $state<SortKey>('value');
+	let sortDir = $state<1 | -1>(-1);
+
+	function sortBy(key: SortKey) {
+		if (sortKey === key) sortDir = sortDir === 1 ? -1 : 1;
+		else {
+			sortKey = key;
+			sortDir = key === 'ticker' ? 1 : -1;
+		}
+	}
+
+	function toggleClass(key: string) {
+		collapsed = collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key];
+	}
+
+	// Sem cotação (price/gainPct nulos) vai para o fim em qualquer sentido
+	function compare(a: PricedPosition, b: PricedPosition) {
+		const x = a[sortKey];
+		const y = b[sortKey];
+		if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+		return (typeof x === 'string' ? x.localeCompare(y as string) : x - (y as number)) * sortDir;
+	}
+
 	const invested = $derived(data.positions.reduce((s, p) => s + p.cost, 0));
 	const worth = $derived(data.positions.reduce((s, p) => s + p.value, 0));
 	const gain = $derived(worth - invested);
@@ -35,7 +69,7 @@
 			.map(([key, label], i) => {
 				const positions = data.positions
 					.filter((p) => p.assetType === key)
-					.sort((a, b) => b.value - a.value);
+					.sort(compare);
 				const cost = positions.reduce((s, p) => s + p.cost, 0);
 				const value = positions.reduce((s, p) => s + p.value, 0);
 				return { key, label, color: TYPE_COLORS[i], positions, cost, value };
@@ -44,21 +78,37 @@
 			.sort((a, b) => b.value - a.value)
 	);
 
+	const typeOptions = $derived(byType.map((t) => ({ key: t.key, label: t.label })));
+
+	const evoStart = $derived(evoPeriod ? Math.max(data.evolution.months.length - evoPeriod, 0) : 0);
+	const evoSeries = $derived(evoType === 'todos' ? data.evolution.invested : (data.evolution.byType[evoType] ?? []));
+
 	const evolutionOption = $derived<EChartsOption>({
 		tooltip: { trigger: 'axis', valueFormatter: (v) => (typeof v === 'number' ? formatBRL(v) : '—') },
 		grid: { left: 64, right: 16, top: 16, bottom: 28 },
-		xAxis: { type: 'category', data: data.evolution.months.map(monthLabel), axisLabel: { fontSize: 11 } },
+		xAxis: { type: 'category', data: data.evolution.months.slice(evoStart).map(monthLabel), axisLabel: { fontSize: 11 } },
 		yAxis: { type: 'value', axisLabel: { formatter: (v: number) => `R$${v.toFixed(0)}`, fontSize: 11 } },
 		series: [
 			{
 				name: 'Valor investido',
 				type: 'bar',
-				data: data.evolution.invested,
+				data: evoSeries.slice(evoStart),
 				itemStyle: { color: '#157a00' },
 				barMaxWidth: 28
 			}
 		]
 	});
+
+	// Todas as classes, ou os ativos da classe escolhida
+	const allocSlices = $derived(
+		allocType === 'todos'
+			? byType.map((t) => ({ name: t.label, value: t.value, color: t.color }))
+			: (byType.find((t) => t.key === allocType)?.positions ?? []).map((p, i) => ({
+					name: p.ticker,
+					value: p.value,
+					color: TYPE_COLORS[i % TYPE_COLORS.length]
+				}))
+	);
 
 	const pieOption = $derived<EChartsOption>({
 		tooltip: {
@@ -74,7 +124,7 @@
 				type: 'pie',
 				radius: ['42%', '70%'],
 				center: ['50%', '45%'],
-				data: byType.map((t) => ({ name: t.label, value: t.value, itemStyle: { color: t.color } })),
+				data: allocSlices.map((t) => ({ name: t.name, value: t.value, itemStyle: { color: t.color } })),
 				label: { show: false },
 				emphasis: { label: { show: false } }
 			}
@@ -158,11 +208,36 @@
 	{:else}
 		<div class="mb-7 grid grid-cols-[3fr_2fr] gap-5">
 			<section class="rounded-xl border border-slate-100 bg-white shadow-sm">
-				<h2 class="border-b border-slate-100 px-5 py-3 font-semibold text-slate-800">Evolução do valor investido</h2>
+				<div class="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
+						<h2 class="font-semibold text-slate-800">Evolução do valor investido</h2>
+						<div class="flex gap-2">
+							<select bind:value={evoPeriod} aria-label="Período" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 focus:border-indigo-500 focus:outline-none">
+								{#each PERIODS as p (p.months)}
+									<option value={p.months}>{p.label}</option>
+								{/each}
+							</select>
+							<select bind:value={evoType} aria-label="Classe" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 focus:border-indigo-500 focus:outline-none">
+								<option value="todos">Todas as classes</option>
+								{#each typeOptions as t (t.key)}
+									<option value={t.key}>{t.label}</option>
+								{/each}
+							</select>
+						</div>
+					</div>
 				<div class="p-4"><EChart option={evolutionOption} height="260px" /></div>
 			</section>
 			<section class="rounded-xl border border-slate-100 bg-white shadow-sm">
-				<h2 class="border-b border-slate-100 px-5 py-3 font-semibold text-slate-800">Alocação por classe</h2>
+				<div class="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
+						<h2 class="font-semibold text-slate-800">
+							{allocType === 'todos' ? 'Alocação por classe' : 'Alocação por ativo'}
+						</h2>
+						<select bind:value={allocType} aria-label="Classe" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 focus:border-indigo-500 focus:outline-none">
+							<option value="todos">Todas as classes</option>
+							{#each typeOptions as t (t.key)}
+								<option value={t.key}>{t.label}</option>
+							{/each}
+						</select>
+					</div>
 				<div class="p-4"><EChart option={pieOption} height="260px" /></div>
 			</section>
 		</div>
@@ -173,30 +248,45 @@
 			</h2>
 			<table class="w-full text-sm">
 				<thead class="bg-slate-50 text-xs text-slate-500">
-					<tr>
-						<th class="px-5 py-2 text-left font-medium">Ativo</th>
-						<th class="px-5 py-2 text-right font-medium">Quantidade</th>
-						<th class="px-5 py-2 text-right font-medium">Preço médio</th>
-						<th class="px-5 py-2 text-right font-medium">Cotação</th>
-						<th class="px-5 py-2 text-right font-medium">Valor atual</th>
-						<th class="px-5 py-2 text-right font-medium">Variação</th>
-						<th class="px-5 py-2 text-right font-medium">% na carteira</th>
-					</tr>
-				</thead>
+						<tr>
+							{#each [['ticker', 'Ativo', 'left'], ['quantity', 'Quantidade', 'right'], ['avgPrice', 'Preço médio', 'right'], ['price', 'Cotação', 'right'], ['value', 'Valor atual', 'right'], ['gainPct', 'Variação', 'right'], ['value', '% na carteira', 'right']] as [key, label, align], i (i)}
+								<th class="px-5 py-2 font-medium {align === 'left' ? 'text-left' : 'text-right'}">
+									<button
+										type="button"
+										onclick={() => sortBy(key as SortKey)}
+										class="inline-flex items-center gap-1 hover:text-slate-800"
+										aria-label="Ordenar por {label}"
+									>
+										{label}<span class="text-[10px] {sortKey === key ? 'text-indigo-600' : 'text-transparent'}"
+											>{sortDir === 1 ? '▲' : '▼'}</span
+										>
+									</button>
+								</th>
+							{/each}
+						</tr>
+					</thead>
 				<tbody>
 					{#each byType as t (t.key)}
 						<tr class="border-t border-slate-200 bg-slate-50/60">
 							<td class="px-5 py-2 font-semibold text-slate-700" colspan="4">
-								<span class="mr-2 inline-block h-2.5 w-2.5 rounded-sm" style="background: {t.color}"></span>{t.label}
-								<span class="ml-1 text-xs font-normal text-slate-400">({t.positions.length})</span>
-							</td>
+									<button
+										type="button"
+										onclick={() => toggleClass(t.key)}
+										aria-expanded={!collapsed.includes(t.key)}
+										class="flex items-center gap-2 font-semibold"
+									>
+										<span class="w-3 text-xs text-slate-400">{collapsed.includes(t.key) ? '▸' : '▾'}</span>
+										<span class="inline-block h-2.5 w-2.5 rounded-sm" style="background: {t.color}"></span>{t.label}
+										<span class="text-xs font-normal text-slate-400">({t.positions.length})</span>
+									</button>
+								</td>
 							<td class="px-5 py-2 text-right font-semibold text-slate-700">{fmt(t.value)}</td>
 							<td class="px-5 py-2 text-right font-semibold {gainCls(t.value - t.cost)}">
 								{fmtPctSigned(t.cost ? ((t.value - t.cost) / t.cost) * 100 : null)}
 							</td>
 							<td class="px-5 py-2 text-right font-semibold text-slate-700">{fmtPct((t.value / worth) * 100)}</td>
 						</tr>
-						{#each t.positions as p (p.ticker)}
+						{#each collapsed.includes(t.key) ? [] : t.positions as p (p.ticker)}
 							<tr class="border-t border-slate-100">
 								<td class="px-5 py-2 pl-10 font-medium text-slate-800">{p.ticker}</td>
 								<td class="px-5 py-2 text-right text-slate-600">{fmtQty(p.quantity)}</td>
