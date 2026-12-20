@@ -172,6 +172,39 @@ export function investedByMonth(ops: Operation[], currentYM: string, assetType?:
 	return { months, invested };
 }
 
+/** Fechamentos mensais por ticker: ticker -> (YYYY-MM -> preço) */
+export type PriceHistory = Record<string, Record<string, number>>;
+
+/**
+ * Patrimônio (quantidade do fim do mês x fechamento) no fim de cada mês, alinhado a investedByMonth.
+ * Mês sem fechamento usa o último anterior; ativo sem histórico vale o custo. No mês corrente vale a cotação atual.
+ */
+export function worthByMonth(
+	ops: Operation[],
+	history: PriceHistory,
+	currentPrices: Record<string, number>,
+	currentYM: string,
+	assetType?: string
+) {
+	if (!ops.length) return [] as number[];
+	const scoped = assetType ? ops.filter((o) => o.assetType === assetType) : ops;
+	const months: string[] = [];
+	for (let ym = ymOf(ops[0].date); ym <= currentYM; ym = addMonths(ym, 1)) months.push(ym);
+	const priceAt = (ticker: string, ym: string) => {
+		if (ym === currentYM && currentPrices[ticker] != null) return currentPrices[ticker];
+		const h = history[ticker];
+		if (!h) return null;
+		const last = Object.keys(h).filter((k) => k <= ym).sort().at(-1);
+		return last ? h[last] : null;
+	};
+	return months.map((ym) =>
+		calcPositions(scoped.filter((o) => ymOf(o.date) <= ym)).reduce((sum, p) => {
+			const price = priceAt(p.ticker, ym);
+			return sum + (price == null ? p.cost : p.quantity * price);
+		}, 0)
+	);
+}
+
 export interface OperationFilter {
 	ticker?: string;
 	assetType?: string;

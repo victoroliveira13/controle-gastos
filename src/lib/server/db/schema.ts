@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text, real } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, sqliteTable, text, real } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 
 export const categoryGroups = sqliteTable('category_groups', {
@@ -118,3 +118,14 @@ export const assetPrices = sqliteTable('asset_prices', {
 	price: real('price').notNull(),
 	updatedAt: text('updated_at').notNull() // YYYY-MM-DD
 });
+
+// Fechamento mensal do Yahoo, usado só para o patrimônio histórico do Resumo
+export const assetPriceHistory = sqliteTable(
+	'asset_price_history',
+	{
+		ticker: text('ticker').notNull(),
+		ym: text('ym').notNull(), // YYYY-MM
+		close: real('close').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.ticker, t.ym] })]
+);

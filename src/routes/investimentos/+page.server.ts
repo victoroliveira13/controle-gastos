@@ -1,20 +1,38 @@
 import type { PageServerLoad, Actions } from './$types';
 import { db } from '$lib/server/db/index';
-import { assetPrices, dividends } from '$lib/server/db/schema';
+import { assetPriceHistory, assetPrices, dividends } from '$lib/server/db/schema';
 import { fail } from '@sveltejs/kit';
 import { currentYearMonth, parseBRLAmount, todayISO } from '$lib/utils/format';
-import { calcPositions, investedByMonth, summarizeDividends, withPrices } from '$lib/investimentos';
-import { fetchQuote, loadOperations, quotableTickers } from '$lib/server/investimentos';
+import {
+	calcPositions,
+	investedByMonth,
+	summarizeDividends,
+	withPrices,
+	worthByMonth,
+	type PriceHistory
+} from '$lib/investimentos';
+import { fetchMonthlyCloses, fetchQuote, loadOperations, quotableTickers } from '$lib/server/investimentos';
 
 // Série da carteira toda e uma por classe, para o filtro do gráfico trocar sem nova busca
-function evolution(ops: ReturnType<typeof loadOperations>) {
+function evolution(ops: ReturnType<typeof loadOperations>, current: Record<string, number>) {
 	const ym = currentYearMonth();
+	const history: PriceHistory = {};
+	for (const h of db.select().from(assetPriceHistory).all()) (history[h.ticker] ??= {})[h.ym] = h.close;
 	const all = investedByMonth(ops, ym);
 	const types = [...new Set(ops.map((o) => o.assetType))];
 	return {
 		months: all.months,
 		invested: all.invested,
-		byType: Object.fromEntries(types.map((t) => [t, investedByMonth(ops, ym, t).invested]))
+		worth: worthByMonth(ops, history, current, ym),
+		byType: Object.fromEntries(
+			types.map((t) => [
+				t,
+				{
+					invested: investedByMonth(ops, ym, t).invested,
+					worth: worthByMonth(ops, history, current, ym, t)
+				}
+			])
+		)
 	};
 }
 
@@ -26,15 +44,13 @@ export const load: PageServerLoad = () => {
 		.all();
 	const { total, total12m } = summarizeDividends(rows, todayISO());
 	const prices = db.select().from(assetPrices).all();
+	const current = Object.fromEntries(prices.map((p) => [p.ticker, p.price]));
 	return {
-		positions: withPrices(
-			calcPositions(ops),
-			Object.fromEntries(prices.map((p) => [p.ticker, p.price]))
-		),
+		positions: withPrices(calcPositions(ops), current),
 		pricesDate: prices.map((p) => p.updatedAt).sort()[0] ?? null,
 		priceDates: Object.fromEntries(prices.map((p) => [p.ticker, p.updatedAt])),
 		today: todayISO(),
-		evolution: evolution(ops),
+		evolution: evolution(ops, current),
 		dividendsTotal: total,
 		dividends12m: total12m
 	};
@@ -44,7 +60,19 @@ export const actions: Actions = {
 	// Busca no Yahoo só os tickers; falha de um ativo mantém a cotação anterior
 	refresh: async () => {
 		const tickers = quotableTickers(calcPositions(loadOperations()));
-		const results = await Promise.allSettled(tickers.map(fetchQuote));
+		const [results, histories] = await Promise.all([
+			Promise.allSettled(tickers.map(fetchQuote)),
+			Promise.allSettled(tickers.map(fetchMonthlyCloses))
+		]);
+		// Histórico é complemento do gráfico: falhar nele não conta como cotação que falhou
+		histories.forEach((h, i) => {
+			if (h.status === 'rejected') return;
+			for (const { ym, close } of h.value)
+				db.insert(assetPriceHistory)
+					.values({ ticker: tickers[i], ym, close })
+					.onConflictDoUpdate({ target: [assetPriceHistory.ticker, assetPriceHistory.ym], set: { close } })
+					.run();
+		});
 		const failed: string[] = [];
 		results.forEach((r, i) => {
 			if (r.status === 'rejected') return failed.push(tickers[i]);

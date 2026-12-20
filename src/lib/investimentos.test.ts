@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calcPositions, dividendSeries, estimateDividends, isStalePrice, filterOperations, investedByMonth, operationTotals, summarizeDividends, withPrices, type Operation } from './investimentos';
+import { calcPositions, dividendSeries, worthByMonth, estimateDividends, isStalePrice, filterOperations, investedByMonth, operationTotals, summarizeDividends, withPrices, type Operation } from './investimentos';
 
 const op = (o: Partial<Operation>): Operation => ({
 	ticker: 'ITSA4',
@@ -245,5 +245,23 @@ describe('isStalePrice', () => {
 	it('tolera fim de semana e dá como velha acima de 4 dias', () => {
 		expect(isStalePrice('2026-12-18', '2026-12-21')).toBe(false);
 		expect(isStalePrice('2026-12-16', '2026-12-21')).toBe(true);
+	});
+});
+
+describe('worthByMonth', () => {
+	const ops = [
+		op({ date: '2026-01-10', quantity: 10, price: 10 }),
+		op({ date: '2026-03-10', quantity: 10, price: 20 })
+	];
+	const history = { ITSA4: { '2026-01': 12, '2026-02': 15, '2026-03': 18 } };
+
+	it('quantidade do mês x fechamento, com cotação atual no mês corrente', () => {
+		expect(worthByMonth(ops, history, { ITSA4: 25 }, '2026-04')).toEqual([120, 150, 360, 500]);
+	});
+
+	it('mês sem fechamento usa o último anterior; sem histórico vale o custo', () => {
+		const h = { ITSA4: { '2026-01': 12 } };
+		expect(worthByMonth(ops, h, {}, '2026-03')).toEqual([120, 120, 240]);
+		expect(worthByMonth(ops, {}, {}, '2026-03')).toEqual([100, 100, 300]);
 	});
 });

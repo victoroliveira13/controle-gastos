@@ -2,7 +2,7 @@ import { asc } from 'drizzle-orm';
 import { db } from './db/index';
 import { assetOperations } from './db/schema';
 import { calcPositions } from '$lib/investimentos';
-import { parseYahooChart, parseYahooDividends } from '$lib/cotacao';
+import { parseYahooChart, parseYahooCloseOn, parseYahooDividends, parseYahooMonthly } from '$lib/cotacao';
 
 type Db = Pick<typeof db, 'select'>;
 
@@ -40,4 +40,19 @@ export async function fetchQuote(ticker: string) {
 
 export async function fetchDividendEvents(ticker: string) {
 	return parseYahooDividends(await fetchChart(ticker, 'range=1y&interval=1d&events=div'));
+}
+
+export async function fetchMonthlyCloses(ticker: string) {
+	return parseYahooMonthly(await fetchChart(ticker, 'range=max&interval=1mo&events=split'));
+}
+
+const DAY = 86400;
+
+/** Fechamento do pregão em ou antes de date; olha uma semana para trás para cobrir fim de semana e feriado */
+export async function fetchCloseOn(ticker: string, date: string) {
+	const end = Date.parse(`${date}T00:00:00Z`) / 1000;
+	return parseYahooCloseOn(
+		await fetchChart(ticker, `period1=${end - 7 * DAY}&period2=${end + 2 * DAY}&interval=1d`),
+		date
+	);
 }
