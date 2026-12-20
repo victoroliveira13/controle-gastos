@@ -48,6 +48,10 @@
 		}
 	}
 
+	function toggleAll() {
+		collapsed = collapsed.length >= byType.length ? [] : byType.map((t) => t.key);
+	}
+
 	function toggleClass(key: string) {
 		collapsed = collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key];
 	}
@@ -80,23 +84,36 @@
 			.sort((a, b) => b.value - a.value)
 	);
 
+	const allCollapsed = $derived(byType.length > 0 && collapsed.length >= byType.length);
 	const typeOptions = $derived(byType.map((t) => ({ key: t.key, label: t.label })));
 
 	const evoStart = $derived(evoPeriod ? Math.max(data.evolution.months.length - evoPeriod, 0) : 0);
-	const evoSeries = $derived(evoType === 'todos' ? data.evolution.invested : (data.evolution.byType[evoType] ?? []));
+	const evoSeries = $derived(
+		evoType === 'todos'
+			? { invested: data.evolution.invested, worth: data.evolution.worth }
+			: (data.evolution.byType[evoType] ?? { invested: [], worth: [] })
+	);
 
 	const evolutionOption = $derived<EChartsOption>({
 		tooltip: { trigger: 'axis', valueFormatter: (v) => (typeof v === 'number' ? formatBRL(v) : '—') },
-		grid: { left: 64, right: 16, top: 16, bottom: 28 },
+		grid: { left: 64, right: 16, top: 16, bottom: 44 },
 		xAxis: { type: 'category', data: data.evolution.months.slice(evoStart).map(monthLabel), axisLabel: { fontSize: 11 } },
 		yAxis: { type: 'value', axisLabel: { formatter: (v: number) => `R$${v.toFixed(0)}`, fontSize: 11 } },
+		legend: { data: ['Valor investido', 'Patrimônio'], bottom: 0 },
 		series: [
 			{
 				name: 'Valor investido',
 				type: 'bar',
-				data: evoSeries.slice(evoStart),
+				data: evoSeries.invested.slice(evoStart),
 				itemStyle: { color: '#157a00' },
 				barMaxWidth: 28
+			},
+			{
+				name: 'Patrimônio',
+				type: 'line',
+				data: evoSeries.worth.slice(evoStart),
+				itemStyle: { color: '#2552cc' },
+				showSymbol: false
 			}
 		]
 	});
@@ -214,7 +231,7 @@
 		<div class="mb-7 grid grid-cols-[3fr_2fr] gap-5">
 			<section class="rounded-xl border border-slate-100 bg-white shadow-sm">
 				<div class="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
-						<h2 class="font-semibold text-slate-800">Evolução do valor investido</h2>
+						<h2 class="font-semibold text-slate-800">Evolução do patrimônio</h2>
 						<div class="flex gap-2">
 							<select bind:value={evoPeriod} aria-label="Período" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 focus:border-indigo-500 focus:outline-none">
 								{#each PERIODS as p (p.months)}
@@ -248,9 +265,24 @@
 		</div>
 
 		<section class="overflow-x-auto rounded-xl border border-slate-100 bg-white shadow-sm">
-			<h2 class="px-5 py-3 font-semibold text-slate-800">
-				Meus ativos <span class="text-slate-400">({data.positions.length})</span>
-			</h2>
+			<h2 class="flex items-center gap-2 px-5 py-3 font-semibold text-slate-800">
+					Meus ativos <span class="text-slate-400">({data.positions.length})</span>
+					<button
+						type="button"
+						onclick={toggleAll}
+						title={allCollapsed ? 'Expandir todas as classes' : 'Recolher todas as classes'}
+						aria-label={allCollapsed ? 'Expandir todas as classes' : 'Recolher todas as classes'}
+						class="ml-1 grid h-7 w-7 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
+					>
+						<svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							{#if allCollapsed}
+								<path d="m7 15 5 5 5-5M7 9l5-5 5 5" />
+							{:else}
+								<path d="m7 20 5-5 5 5M7 4l5 5 5-5" />
+							{/if}
+						</svg>
+					</button>
+				</h2>
 			<table class="w-full text-sm">
 				<thead class="bg-slate-50 text-xs text-slate-500">
 						<tr>
@@ -273,12 +305,12 @@
 				<tbody>
 					{#each byType as t (t.key)}
 						<tr class="border-t border-slate-200 bg-slate-50/60">
-							<td class="px-5 py-2 font-semibold text-slate-700" colspan="4">
+							<td class="p-0 font-semibold text-slate-700" colspan="4">
 									<button
 										type="button"
 										onclick={() => toggleClass(t.key)}
 										aria-expanded={!collapsed.includes(t.key)}
-										class="flex items-center gap-2 font-semibold"
+										class="flex w-full cursor-pointer items-center gap-2 px-5 py-2 text-left font-semibold hover:bg-slate-100"
 									>
 										<span class="w-3 text-xs text-slate-400">{collapsed.includes(t.key) ? '▸' : '▾'}</span>
 										<span class="inline-block h-2.5 w-2.5 rounded-sm" style="background: {t.color}"></span>{t.label}
