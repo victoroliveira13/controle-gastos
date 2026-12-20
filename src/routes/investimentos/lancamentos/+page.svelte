@@ -36,6 +36,7 @@
 	const filtered = $derived(
 		filterOperations(data.rows, { ticker: fTicker, assetType: fType, type: fOp, from: fFrom, to: fTo })
 	);
+	const types = $derived(Object.entries(ASSET_TYPES).filter(([key]) => data.rows.some((r) => r.assetType === key)));
 	const totals = $derived(operationTotals(filtered));
 	const hasFilter = $derived(!!(fTicker || fType || fOp || fFrom || fTo));
 
@@ -81,7 +82,7 @@
 			<span class="mb-1 block">Tipo de ativo</span>
 			<select bind:value={fType} class="{inputCls} w-40">
 				<option value="">Todos</option>
-				{#each Object.entries(ASSET_TYPES) as [key, label] (key)}
+				{#each types as [key, label] (key)}
 					<option value={key}>{label}</option>
 				{/each}
 			</select>
